@@ -1,7 +1,7 @@
 // Live check against real websites, through a real MCP client: npm run smoke
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -46,7 +46,11 @@ try {
     'image_search',
     // Wikimedia refuses many downloads of originals, so this check uses other sites.
     { query: 'Mount Fuji', engine: 'intl', count: 6, excludedDomains: ['wikimedia.org', 'wikipedia.org'] },
-    (p, image) => p.ok && image && p.results.length + ' previews from ' + p.candidates + ' candidates',
+    async (p, image) => {
+      if (image && process.env.SMOKE_SHEET)
+        await writeFile(process.env.SMOKE_SHEET, Buffer.from(image.data, 'base64'));
+      return p.ok && image && p.results.length + ' previews from ' + p.candidates + ' candidates';
+    },
   );
   await check(
     'download originals',

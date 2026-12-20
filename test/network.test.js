@@ -179,6 +179,11 @@ test('signed CDN links work for images but not for pages', () => {
   assert.equal(publicTarget('https://example.org:8443/a.png'), 'https://example.org:8443/a.png');
   assert.equal(publicTarget('https://user@example.org/a.png'), undefined);
 });
+// CI sets a proxy in the Windows settings and passes the expected result.
+test('reads the proxy set on this computer', { skip: !process.env.EXPECT_PROXY }, async () => {
+  const env = { SystemRoot: process.env.SystemRoot };
+  assert.equal(await detectProxy({ env }), process.env.EXPECT_PROXY);
+});
 test('proxy settings: environment first, then macOS or Windows', async () => {
   const mac =
     '<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 7890\n  HTTPProxy : 127.0.0.1\n  HTTPSEnable : 1\n  HTTPSPort : 7897\n  HTTPSProxy : 127.0.0.1\n}';

@@ -1,0 +1,71 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: ['20.18.1', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Attach an exFAT volume, which has no hard links
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $disk = "$env:RUNNER_TEMP\exfat.vhd"
+          @"
+          create vdisk file="$disk" maximum=64 type=expandable
+          select vdisk file="$disk"
+          attach vdisk
+          create partition primary
+          format fs=exfat quick label=EXFAT
+          assign letter=X
+          "@ | Set-Content "$env:RUNNER_TEMP\exfat.txt"
+          diskpart /s "$env:RUNNER_TEMP\exfat.txt"
+          if (-not (Test-Path X:\)) { throw 'The exFAT volume is missing' }
+          "NO_LINK_DIR=X:\" | Add-Content $env:GITHUB_ENV
+      - name: Read the proxy from the Windows settings
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          EXPECT_PROXY: http://127.0.0.1:7897
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          Set-ItemProperty $key ProxyServer '127.0.0.1:7897'
+          Set-ItemProperty $key ProxyEnable 1
+          node --test --test-name-pattern "proxy set on this computer" test/network.test.js
+          $code = $LASTEXITCODE
+          Set-ItemProperty $key ProxyEnable 0
+          exit $code
+      - run: npm test
+        env:
+          REQUIRE_BROWSER: '1'
+      - name: Live check against real websites
+        if: matrix.node == '24'
+        run: npm run smoke
+        env:
+          SMOKE_SHEET: sheet.jpg
+        continue-on-error: true
+      - uses: actions/upload-artifact@v7
+        if: matrix.node == '24'
+        with:
+          name: sheet-${{ runner.os }}
+          path: sheet.jpg
+          if-no-files-found: ignore

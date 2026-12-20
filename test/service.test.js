@@ -225,14 +225,32 @@ test('saves where hard links are not available, whatever error the system report
     assert.equal(await readFile(path.join(dir, 'img-01.png'), 'utf8'), 'existing');
   }
 });
-// CI points NO_LINK_DIR at a real exFAT volume on Windows.
-test('saves to a real volume without hard links', { skip: !process.env.NO_LINK_DIR }, async (t) => {
-  const dir = await mkdtemp(path.join(process.env.NO_LINK_DIR, 'save-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+// CI points NO_LINK_DIR at the root of a real exFAT volume on Windows.
+test('saves to the root of a real volume without hard links', { skip: !process.env.NO_LINK_DIR }, async (t) => {
+  const dir = process.env.NO_LINK_DIR;
   const r = await setup([]).save({ dir, urls: [row(1).full] });
+  t.after(() => Promise.all([...r.files, r.manifest].map((file) => rm(file, { force: true }))));
   assert.equal(r.downloaded, 1);
+  assert.equal(path.dirname(r.files[0]), path.resolve(dir));
   await assert.rejects(link(r.files[0], r.files[0] + '.link'), (e) => {
     t.diagnostic('hard link error here: ' + e.code);
     return true;
   });
+});
+test('the numbers on the sheet are readable with the fonts of this computer', async () => {
+  const run = createService({
+    searchAll: async () => ({ results: [row(1), row(2)], total: 2 }),
+    readPage: async () => ({ bytes: picture }),
+  });
+  const { image } = await run('image_search', { query: 'Mew', dedupe: false });
+  const label = (i) =>
+    sharp(Buffer.from(image.data, 'base64'))
+      .extract({ left: 336 * i + 4, top: 187, width: 60, height: 29 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+  const [one, two] = [await label(0), await label(1)];
+  assert.ok(one.filter((v) => v > 120).length > 60, 'No digits were drawn');
+  // Without fonts every digit becomes the same empty box.
+  assert.ok(one.filter((v, i) => Math.abs(v - two[i]) > 60).length > 15, 'All digits look the same');
 });
