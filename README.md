@@ -149,4 +149,4 @@ The search adapters in [`vendor/dsh-image-hunt`](vendor/dsh-image-hunt) come fro
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The bundled search adapters keep their own [MIT license](vendor/dsh-image-hunt/LICENSE).

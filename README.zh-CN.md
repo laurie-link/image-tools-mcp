@@ -149,4 +149,4 @@ npm run smoke   # 用真实网站做联网检查
 
 ## 许可
 
-[MIT](LICENSE)
+[MIT](LICENSE)。内置的图源适配保留原作者的 [MIT 许可](vendor/dsh-image-hunt/LICENSE)。
