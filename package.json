@@ -1,0 +1,41 @@
+{
+  "name": "image-tools-mcp",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server that lets AI agents search for images, look at numbered previews, and download only the originals they pick. No API key.",
+  "license": "MIT",
+  "author": "laurie-link",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/laurie-link/image-tools-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "image-search",
+    "image-download",
+    "ai-agents"
+  ],
+  "engines": {
+    "node": ">=20.18.1"
+  },
+  "main": "server.js",
+  "bin": {
+    "image-tools-mcp": "./server.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ajv": "^8.17.1",
+    "cheerio": "^1.2.0",
+    "ipaddr.js": "^2.5.0",
+    "parse-srcset": "^1.0.2",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6"
+  }
+}

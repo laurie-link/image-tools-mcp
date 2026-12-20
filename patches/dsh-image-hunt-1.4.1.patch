@@ -1,0 +1,237 @@
+--- a/vendor/dsh-image-hunt/index.js
++++ b/vendor/dsh-image-hunt/index.js
+@@ -149,24 +149,37 @@
+       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+       'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', 'Accept-Encoding': 'gzip, deflate, br', Connection: 'close', ...headers }
+     let settled = false
+-    const timer = setTimeout(() => bail(new Error('timeout ' + timeout + 'ms')), timeout)
++    let active
++    const timer = setTimeout(() => { bail(new Error('timeout ' + timeout + 'ms')); active?.destroy() }, timeout)
+     function bail(e) { if (!settled) { settled = true; clearTimeout(timer); reject(e) } }
+ 
+     const onRes = (res) => {
+       const chunks = []
+-      res.on('data', (c) => chunks.push(c))
++      let bytes = 0
++      res.on('data', (c) => {
++        bytes += c.length
++        if (opts.maxBytes && bytes > opts.maxBytes) return res.destroy(new Error('size limit exceeded'))
++        chunks.push(c)
++      })
+       res.on('error', bail)
+       res.on('end', () => {
+         if (settled) return
+         let body = Buffer.concat(chunks)
++        const decodeOpts = opts.maxBytes ? { maxOutputLength: opts.maxBytes } : {}
+         const enc = String(res.headers['content-encoding'] || '')
+         try {
+-          if (enc.includes('br')) body = zlib.brotliDecompressSync(body)
+-          else if (enc.includes('gzip')) body = zlib.gunzipSync(body)
+-          else if (enc.includes('deflate')) body = zlib.inflateSync(body)
+-        } catch { /* 解不开就用原始字节 */ }
++          if (enc.includes('br')) body = zlib.brotliDecompressSync(body, decodeOpts)
++          else if (enc.includes('gzip')) body = zlib.gunzipSync(body, decodeOpts)
++          else if (enc.includes('deflate')) body = zlib.inflateSync(body, decodeOpts)
++        } catch (err) { if (opts.maxBytes) return bail(err) }
+         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && depth < 4) {
+-          return rawGet(new URL(res.headers.location, url).toString(), { ...opts, depth: depth + 1 }).then(resolve, reject)
++          try {
++            const next = new URL(res.headers.location, url)
++            if (!['https:', 'http:'].includes(next.protocol)) throw new Error('unsupported redirect')
++            settled = true
++            clearTimeout(timer)
++            return rawGet(next.href, { ...opts, depth: depth + 1 }).then(resolve, reject)
++          } catch (err) { return bail(err) }
+         }
+         settled = true
+         clearTimeout(timer)
+@@ -179,6 +192,7 @@
+ 
+     const start = async () => {
+       const sock = viaProxy ? await openTunnel(u.hostname, targetPort, isTls, viaProxy, bail) : null
++      if (settled) { sock?.destroy(); return }
+       if (viaProxy && !sock) return
+       const lib = isTls ? httpsMod : httpMod
+       const reqOpts = { host: u.hostname, port: targetPort, path: u.pathname + u.search, method: 'GET', headers: reqHeaders }
+@@ -191,7 +205,7 @@
+       } else {
+         reqOpts.agent = false
+       }
+-      const req = lib.request(reqOpts, onRes)
++      const req = active = lib.request(reqOpts, onRes)
+       req.on('error', bail)
+       req.setTimeout(timeout, () => req.destroy(new Error('timeout ' + timeout + 'ms')))
+       req.end()
+@@ -273,8 +287,8 @@
+     for (const d of rows) {
+       const repl = Array.isArray(d.replaceUrl) ? d.replaceUrl.find((x) => x && (x.ObjURL || x.ObjUrl)) : null
+       let full = repl ? decodeURIComponent(repl.ObjURL || repl.ObjUrl) : (d.middleURL || d.hoverURL)
+-      if (!full || !/^https?:\/\/[^\s\\]+$/.test(full)) full = d.thumbURL
+       if (!full || !/^https?:\/\/[^\s\\]+$/.test(full)) full = d.middleURL || d.hoverURL
++      if (!full || !/^https?:\/\/[^\s\\]+$/.test(full)) continue
+       out.push({ engine: 'baidu', thumb: d.thumbURL || '', full, page: d.fromURL || '',
+         title: d.fromPageTitleEnc || (repl && repl.FromPageTitleEnc) || '', width: num(d.width), height: num(d.height),
+         referer: 'https://image.baidu.com/' })
+@@ -303,12 +317,13 @@
+     }
+     if (!html) break
+     const before = out.length
+-    for (const m of html.matchAll(/class="iusc"[^>]*?m="([^"]+)"/g)) {
++    for (const m of html.matchAll(/class="iusc"[^>]*?m="([^"]+)"[^>]*>/g)) {
+       try {
+         const j = JSON.parse(decodeEnt(m[1]))
+         if (!j.murl) continue
+         out.push({ engine: 'bing', thumb: j.turl || '', full: j.murl, page: j.purl || '', title: j.t || '',
+-          width: 0, height: 0, referer: '', ...(usedProxy ? { proxy: true } : {}) })
++          width: num(j.width || /[?&]expw=(\d+)/.exec(decodeEnt(m[0]))?.[1]),
++          height: num(j.height || /[?&]exph=(\d+)/.exec(decodeEnt(m[0]))?.[1]), referer: '', ...(usedProxy ? { proxy: true } : {}) })
+       } catch { /* malformed */ }
+     }
+     if (out.length === before) break
+@@ -324,9 +339,9 @@
+     const list = j.list || []
+     if (!list.length) break
+     for (const it of list) {
+-      const full = https(it.thumb_bak || it.thumb || it.img)
++      const full = https(it.img)
+       if (!full) continue
+-      out.push({ engine: 'so360', thumb: https(it.thumb || it.thumb_bak || it.img), full,
++      out.push({ engine: 'so360', thumb: https(it.thumb || it.thumb_bak), full,
+         page: it.link || it.comm_purl || it.dspurl || '', title: it.title || it.litetitle || '',
+         width: num(it.width), height: num(it.height), referer: 'https://image.so.com/' })
+     }
+@@ -379,7 +394,7 @@
+   const names = (j.icons || []).slice(0, want)
+   return names.map((n) => {
+     const slash = String(n).replace(':', '/')
+-    return { engine: 'icons', thumb: '', full: 'https://api.iconify.design/' + slash + '.svg?height=512' + (color ? '&color=' + encodeURIComponent(color) : ''),
++    return { engine: 'icons', thumb: 'https://api.iconify.design/' + slash + '.svg?height=144', full: 'https://api.iconify.design/' + slash + '.svg?height=512' + (color ? '&color=' + encodeURIComponent(color) : ''),
+       page: 'https://icon-sets.iconify.design/' + String(n).replace(':', '/') + '/', title: String(n),
+       width: 0, height: 0, referer: '', note: 'SVG 矢量图，可直接改色/放大',
+       license: String(n).startsWith('simple-icons:') ? 'CC0（simple-icons 品牌图标）' : '见该图标集许可' }
+@@ -429,15 +444,22 @@
+     if (!r.ok) throw new Error('HTTP ' + r.status)
+     const html = decodeEnt(await r.text())
+     const before = out.length
+-    for (const m of html.matchAll(/"origUrl":"(https?:\/\/[^"]+)"/g)) {
+-      const full = m[1].replace(/\\u0026/g, '&').replace(/\\\//g, '/')
+-      const win = html.slice(Math.max(0, m.index - 700), m.index)
+-      const lastOf = (re) => { const all = [...win.matchAll(new RegExp(re.source, 'g'))]; return all.length ? all[all.length - 1][1] : '' }
+-      out.push({ engine: 'yandex', thumb: '', full,
+-        page: lastOf(/"url":"(https?:\/\/[^"]+)"/),
+-        title: lastOf(/"title":"([^"]*)"/),
+-        width: num(lastOf(/"origWidth":(\d+)/) || lastOf(/"width":(\d+)/)),
+-        height: num(lastOf(/"origHeight":(\d+)/) || lastOf(/"height":(\d+)/)),
++    // Keep fields within the same result.
++    for (const m of html.matchAll(/"origUrl":("(?:[^"\\]|\\.)*")/g)) {
++      const full = JSON.parse(m[1])
++      if (!/^https?:\/\//i.test(full)) continue
++      const start = html.lastIndexOf('"image":', m.index)
++      const record = html.slice(Math.max(start, m.index - 8192, 0), m.index)
++      const raw = /"image":("(?:[^"\\]|\\.)*")/.exec(record)?.[1]
++      const img = raw && !record.includes('"origUrl"') ? JSON.parse(raw) : ''
++      const thumb = img.startsWith('//') ? 'https:' + img : img
++      const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 8192)
++      const snippet = /^,\s*"snippet":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/.exec(tail)?.[1]
++      let meta = {}
++      try { if (snippet) meta = JSON.parse(snippet) } catch {}
++      out.push({ engine: 'yandex', thumb, full, page: meta.url || '', title: meta.title || '',
++        width: num(/"origWidth":(\d+)/.exec(record)?.[1]),
++        height: num(/"origHeight":(\d+)/.exec(record)?.[1]),
+         referer: 'https://yandex.com/', proxy: true })
+     }
+     if (out.length === before) break
+@@ -445,16 +467,19 @@
+   return out
+ }
+ 
++/** Wikimedia 和 Openverse 要求程序如实报名，自称浏览器会被限流（HTTP 429） */
++const PROGRAM = { 'User-Agent': 'mcp-image-client/1.0' }
++
+ /** Openverse（WordPress 基金会开源图库）：CC 授权、免 key，适合可商用素材 */
+ async function srcOpenverse(query, want) {
+   const out = []
+   for (let page = 1; page <= 3 && out.length < want; page++) {
+     const j = await getJson('https://api.openverse.org/v1/images/?q=' + encodeURIComponent(query) + '&page_size=20&page=' + page + '&format=json',
+-      { proxy: true, timeout: 25000 })
++      { proxy: true, timeout: 25000, headers: PROGRAM })
+     const rows = j.results || []
+     if (!rows.length) break
+     for (const it of rows) {
+-      const full = it.url || it.thumbnail
++      const full = it.url
+       if (!full) continue
+       out.push({ engine: 'openverse', thumb: it.thumbnail || '', full, page: it.foreign_landing_url || '',
+         title: it.title || '', width: num(it.width), height: num(it.height), referer: '', proxy: true,
+@@ -468,18 +493,20 @@
+ async function srcWikimedia(query, want) {
+   const url = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=' + encodeURIComponent(query)
+     + '&gsrnamespace=6&gsrlimit=' + Math.min(Math.max(want, 10), 40)
+-    + '&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=2000&format=json&origin=*'
+-  const j = await getJson(url, { proxy: true, timeout: 30000 })
++    + '&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=360&format=json&origin=*'
++  const ask = () => getJson(url, { proxy: true, timeout: 30000, headers: PROGRAM })
++  let j = await ask()
++  if (j.error) { // 搜索繁忙时也返回 200，对方让稍后再试
++    await new Promise((done) => setTimeout(done, 2000))
++    j = await ask()
++  }
++  if (j.error) throw new Error(j.error.info || j.error.code)
+   const pages = (j.query && j.query.pages) || {}
+   const out = []
+   for (const k of Object.keys(pages)) {
+     const info = (pages[k].imageinfo || [])[0]
+     if (!info || !info.url || /\.(svg|tif|tiff|pdf|ogv|webm)$/i.test(info.url)) continue
+-    const useThumb = info.width > 2000 && !!info.thumburl
+-    const full = useThumb ? info.thumburl : info.url
+-    // 记录的是「真正下载下来的那张」的尺寸，不是原图尺寸
+-    const w = num(useThumb && info.thumbwidth ? info.thumbwidth : info.width)
+-    const h = num(useThumb && info.thumbheight ? info.thumbheight : info.height)
++    const full = info.url, w = num(info.width), h = num(info.height)
+     const meta = info.extmetadata || {}
+     const lic = meta.LicenseShortName && meta.LicenseShortName.value
+     out.push({ engine: 'wikimedia', thumb: info.thumburl || '', full,
+@@ -539,7 +566,7 @@
+         seen.add(id)
+         const master = String(it.url || '').replace('/c/250x250_80_a2/', '/').replace('_square1200.', '_master1200.')
+         if (!master) continue
+-        out.push({ engine: 'pixiv', thumb: '', full: master, page: 'https://www.pixiv.net/artworks/' + id,
++        out.push({ engine: 'pixiv', thumb: it.url || '', full: master, page: 'https://www.pixiv.net/artworks/' + id,
+           title: String(it.title || ''), width: num(it.width), height: num(it.height),
+           referer: 'https://www.pixiv.net/', proxy: true, id, aiType })
+       }
+@@ -687,7 +714,16 @@
+ export async function searchAll(query, opts = {}) {
+   const { limit = 40, minPixels = 0, collection, color, sources } = opts
+   const ids = resolveSources(sources !== undefined ? sources : opts.engine)
+-  const settled = await Promise.allSettled(ids.map((id) => runSource(id, query, Math.max(limit, 40), { collection, color, noAI: opts.noAI === true, proxy: foreignOf(id) })))
++  const settled = await Promise.allSettled(ids.map(async (id) => {
++    const job = runSource(id, query, Math.max(limit, 40), { collection, color, noAI: opts.noAI === true, proxy: foreignOf(id) || (id === 'bing' && opts.engine === 'intl') })
++    if (!opts.sourceTimeout) return job
++    let timer
++    try {
++      return await Promise.race([job, new Promise((_, reject) => {
++        timer = setTimeout(() => reject(new Error('source timeout')), opts.sourceTimeout)
++      })])
++    } finally { clearTimeout(timer) }
++  }))
+   const errors = []
+   const buckets = settled.map((r, i) => {
+     if (r.status === 'rejected') { errors.push({ stage: 'search:' + ids[i], error: String(r.reason && r.reason.message || r.reason) }); return [] }
+@@ -700,14 +736,14 @@
+     for (const b of buckets) {
+       const c = b[i]
+       if (!c) continue
+-      const k = String(c.full || '').split('?')[0].replace(/^https?:\/\//, '')
++      const k = String(c.full || '').split('#')[0].replace(/^https?:\/\//, '')
+       if (!k || seen.has(k)) continue
+       seen.add(k)
+       merged.push(c)
+     }
+   }
+   const filtered = minPixels ? merged.filter((c) => !(c.width && c.height && Math.max(c.width, c.height) < minPixels)) : merged
+-  return { results: filtered.slice(0, limit), total: filtered.length, errors, sources: ids }
++  return { results: opts.allResults ? filtered : filtered.slice(0, limit), total: filtered.length, errors, sources: ids }
+ }
+ 
+ // ───────────────────────── 下载 ─────────────────────────
