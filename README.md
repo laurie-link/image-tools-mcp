@@ -2,7 +2,9 @@
 
 [简体中文](README.zh-CN.md)
 
-An MCP server that lets AI agents pick images the way a person does: search, look at numbered previews, then download only the ones that fit. It runs on your computer and needs no account or API key.
+[![test](https://github.com/laurie-link/image-tools-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/laurie-link/image-tools-mcp/actions/workflows/test.yml)
+
+An MCP server that lets AI agents pick images the way a person does: search, look at numbered previews, then download only the ones that fit. It runs on your computer and needs no account or API key. Tested on Windows, macOS and Linux with Node.js 20 and 24.
 
 ![Six numbered previews returned by image_search](docs/preview.jpg)
 
@@ -129,7 +131,7 @@ Set these as environment variables in the agent's MCP configuration. All are opt
 ## Limits
 
 - Most sources are public web endpoints rather than official APIs. They can change or limit requests without notice.
-- Wikimedia often refuses downloads of originals, above all from VPN addresses, and Openverse allows only a few anonymous searches a day. The server waits as long as they ask, up to 40 seconds, and otherwise tells the agent when to try again.
+- Wikimedia often refuses programs that download originals, and Openverse allows only a few anonymous searches a day. The server waits as long as they ask, up to 40 seconds, and otherwise tells the agent when to try again.
 - Finding an image does not give you the right to use it. For anything you publish, prefer `engine: "cc"` and read the licence in the manifest.
 - The server talks over stdio, so it works with agents on your computer, not with web-only chat apps.
 - Duitang and Huaban have no separate thumbnails: use `mode: "list"`. Baidu does not give source pages. Konachan and Safebooru expect tags such as `hatsune_miku`.

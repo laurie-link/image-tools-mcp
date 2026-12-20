@@ -2,7 +2,9 @@
 
 [English](README.md)
 
-让 AI 像人一样挑图的 MCP 服务：先搜，看一眼带编号的预览，再只下载选中的那几张。它在你自己的电脑上运行，不需要账号和密钥。
+[![test](https://github.com/laurie-link/image-tools-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/laurie-link/image-tools-mcp/actions/workflows/test.yml)
+
+让 AI 像人一样挑图的 MCP 服务：先搜，看一眼带编号的预览，再只下载选中的那几张。它在你自己的电脑上运行，不需要账号和密钥。已在 Windows、macOS、Linux 上用 Node.js 20 和 24 测试通过。
 
 ![image_search 返回的六张编号预览](docs/preview.jpg)
 
@@ -129,7 +131,7 @@ AI 会先搜索并看预览：
 ## 局限
 
 - 多数图源是公开网页接口，不是官方 API，可能随时变化或限制访问。
-- 维基共享资源经常拒绝下载原图，用 VPN 时更明显；Openverse 每天只允许少量匿名搜索。服务会按对方要求的时间等待，最多 40 秒，超过就告诉 AI 什么时候再试。
+- 维基共享资源经常拒绝程序下载原图；Openverse 每天只允许少量匿名搜索。服务会按对方要求的时间等待，最多 40 秒，超过就告诉 AI 什么时候再试。
 - 找到图片不等于有权使用。要公开发布的内容，优先用 `engine: "cc"`，并查看清单里的许可。
 - 通过标准输入输出通信，只适用于本机运行的 AI 工具，不适用于纯网页聊天。
 - 堆糖和花瓣没有单独的缩略图，请用 `mode: "list"`。百度不提供来源网页。Konachan 和 Safebooru 要用 `hatsune_miku` 这样的标签。
